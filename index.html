@@ -346,7 +346,7 @@ display:flex;flex-direction:column;align-items:center;justify-content:center;
 font-size:38px;font-weight:900;color:#ff5c8a;letter-spacing:.5px;margin-bottom:8px;
 }
 .dday-since{font-size:13.5px;color:var(--text-sub);}
-.pager{display:flex;align-items:center;justify-content:center;gap:16px;padding-top:14px;}
+.pager{display:flex;align-items:center;justify-content:center;gap:8px;padding-top:14px;}
 .pager-btn{padding:8px 14px;border:1px solid var(--line);border-radius:18px;background:#fff;font-size:13.5px;font-weight:700;color:var(--text-main);cursor:pointer;}
 .pager-btn:disabled{opacity:.35;cursor:default;}
 .pager-info{font-size:14px;font-weight:700;color:var(--text-sub);}
@@ -736,9 +736,11 @@ document.getElementById('allReviewList').innerHTML = pageItems.length
 : `<div class="empty-state">아직 등록된 리뷰가 없어요.<br>첫 리뷰를 남겨보세요!</div>`;
 
 document.getElementById('pager').innerHTML = totalPages > 1
-? `<button class="pager-btn" data-page="${currentPage - 1}" ${currentPage === 1 ? 'disabled' : ''}>‹ 이전</button>
+? `<button class="pager-btn" data-page="1" ${currentPage === 1 ? 'disabled' : ''}>«</button>
+   <button class="pager-btn" data-page="${currentPage - 1}" ${currentPage === 1 ? 'disabled' : ''}>‹</button>
    <span class="pager-info">${currentPage} / ${totalPages}</span>
-   <button class="pager-btn" data-page="${currentPage + 1}" ${currentPage === totalPages ? 'disabled' : ''}>다음 ›</button>`
+   <button class="pager-btn" data-page="${currentPage + 1}" ${currentPage === totalPages ? 'disabled' : ''}>›</button>
+   <button class="pager-btn" data-page="${totalPages}" ${currentPage === totalPages ? 'disabled' : ''}>»</button>`
 : "";
 
 renderKeywords();
