@@ -350,6 +350,7 @@ font-size:38px;font-weight:900;color:#ff5c8a;letter-spacing:.5px;margin-bottom:8
 .pager-btn{padding:8px 14px;border:1px solid var(--line);border-radius:18px;background:#fff;font-size:13.5px;font-weight:700;color:var(--text-main);cursor:pointer;}
 .pager-btn:disabled{opacity:.35;cursor:default;}
 .pager-info{font-size:14px;font-weight:700;color:var(--text-sub);}
+.header .icon-btn.on{color:#ffb400;}
 </style>
 </head>
 <body>
@@ -365,7 +366,7 @@ font-size:38px;font-weight:900;color:#ff5c8a;letter-spacing:.5px;margin-bottom:8
 <div class="side"><span class="icon-btn">&#8592;</span></div>
 <h1 id="storeName">&nbsp;</h1>
 <div class="side right">
-<span class="icon-btn">&#9734;</span>
+<span class="icon-btn" id="starBtn">&#9734;</span>
 <span class="icon-btn">&#10005;</span>
 </div>
 </div>
@@ -945,6 +946,18 @@ notifyModal.addEventListener('click', (e) => {
 if(e.target === notifyModal) notifyModal.classList.remove('open');
 });
 
+/* 별(즐겨찾기) 버튼 */
+const starBtn = document.getElementById('starBtn');
+function setStar(on){
+  starBtn.classList.toggle('on', on);
+  starBtn.innerHTML = on ? '&#9733;' : '&#9734;';
+}
+try{ setStar(localStorage.getItem('starred') === '1'); }catch(e){}
+starBtn.addEventListener('click', () => {
+  const on = !starBtn.classList.contains('on');
+  setStar(on);
+  try{ localStorage.setItem('starred', on ? '1' : '0'); }catch(e){}
+});
 /* 초기화 */
 document.getElementById('inputDate').value = todayStr();
 renderStaticText();
