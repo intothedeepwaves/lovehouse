@@ -14,53 +14,39 @@ Firebase 프로젝트 값으로 교체하세요.
 ========================================================= -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {
-getFirestore, collection, addDoc, onSnapshot,
-query, orderBy, serverTimestamp, limit, doc, deleteDoc
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp, limit, doc, deleteDoc }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getAuth, signInWithEmailAndPassword, setPersistence, browserSessionPersistence }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
-// ---------------------------------------------------------
-// ★★★ 본인의 Firebase 프로젝트 설정값 ★★★
-// ---------------------------------------------------------
-const FIREBASE_CONFIG = {
+const app = initializeApp({
   apiKey: "AIzaSyDT6ygTuHDcCjxVFHPGPik1lLBEyqMYskU",
   authDomain: "gudqkqh-82b97.firebaseapp.com",
   projectId: "gudqkqh-82b97",
   storageBucket: "gudqkqh-82b97.firebasestorage.app",
   messagingSenderId: "654493379891",
-  appId: "1:654493379891:web:f88bb393924de0c0872246",
-  measurementId: "G-VSQB3J8ZBJ"
-};
-
-const isFirebaseConfigured = FIREBASE_CONFIG.apiKey !== "YOUR_API_KEY";
-
-window.__firebase = { isFirebaseConfigured };
-
-if (isFirebaseConfigured) {
-const app = initializeApp(FIREBASE_CONFIG);
+  appId: "1:654493379891:web:f88bb393924de0c0872246"
+});
 const db = getFirestore(app);
+const auth = getAuth(app);
 const reviewsCol = collection(db, "reviews");
 
-window.__firebase.addReview = async (review) => {
-await addDoc(reviewsCol, { ...review, createdAt: serverTimestamp() });
+window.__firebase = {
+  login: async (pw) => {
+    await setPersistence(auth, browserSessionPersistence);
+    try { await signInWithEmailAndPassword(auth, "admin@ryu.house", pw); }
+    catch { await signInWithEmailAndPassword(auth, "guest@ryu.house", pw); }
+  },
+  isAdmin: () => auth.currentUser?.email === "admin@ryu.house",
+  addReview: (review) => addDoc(reviewsCol, { ...review, createdAt: serverTimestamp() }),
+  deleteReview: (id) => deleteDoc(doc(db, "reviews", id)),
+  subscribe: (callback) => onSnapshot(
+    query(reviewsCol, orderBy("createdAt", "desc"), limit(200)),
+    (snap) => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+    (err) => console.error("Firestore 구독 오류:", err)
+  )
 };
 
-window.__firebase.deleteReview = async (id) => {
-await deleteDoc(doc(db, "reviews", id));
-};
-
-window.__firebase.subscribe = (callback) => {
-const q = query(reviewsCol, orderBy("createdAt", "desc"), limit(200));
-return onSnapshot(q, (snap) => {
-const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-callback(list);
-}, (err) => {
-console.error("Firestore 구독 오류:", err);
-});
-};
-}
-
-// 메인 스크립트에 초기화가 끝났음을 알림
 window.dispatchEvent(new Event("firebase-ready"));
 </script>
 
@@ -363,6 +349,11 @@ font-size:38px;font-weight:900;color:#ff5c8a;letter-spacing:.5px;margin-bottom:8
 </style>
 </head>
 <body>
+<div id="gate" style="position:fixed;inset:0;z-index:100;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;">
+  <div>💚 비밀번호를 입력해 주세요</div>
+  <input type="password" id="gatePw" style="padding:10px;font-size:16px;">
+  <button id="gateBtn" style="padding:10px 24px;">들어가기</button>
+</div>
 <div class="phone">
 
 <!-- header -->
@@ -589,7 +580,7 @@ seedReviews: [],
 homePreviewCount: 2, // 홈 화면에 미리 보여줄 리뷰 개수
 
 // 관리자 모드 진입 비밀번호 (원하는 값으로 바꿔서 사용하세요)
-adminPassword: "19970228"
+
 };
 
 /* =================================================================
@@ -736,24 +727,12 @@ renderKeywords();
 }
 
 /* 관리자 모드 진입/해제 */
-document.getElementById('adminToggle').addEventListener('click', () => {
-if(isAdmin){
-isAdmin = false;
-document.getElementById('adminToggle').classList.remove('on');
-document.getElementById('adminToggle').textContent = "관리자 모드";
-renderReviews();
-return;
-}
-const input = prompt("관리자 비밀번호를 입력하세요.");
-if(input === null) return;
-if(input === STORE.adminPassword){
-isAdmin = true;
-document.getElementById('adminToggle').classList.add('on');
-document.getElementById('adminToggle').textContent = "관리자 모드 (끄기)";
-renderReviews();
-} else {
-alert("비밀번호가 올바르지 않습니다.");
-}
+document.getElementById('adminToggle').addEventListener('click', (e) => {
+  if(!window.__firebase.isAdmin()){ alert("관리자만 사용할 수 있어요."); return; }
+  isAdmin = !isAdmin;
+  e.target.classList.toggle('on', isAdmin);
+  e.target.textContent = isAdmin ? "관리자 모드 (끄기)" : "관리자 모드";
+  renderReviews();
 });
 
 /* 리뷰 삭제 (이벤트 위임) */
@@ -944,28 +923,29 @@ renderStaticText();
 renderCarousel();
 renderReviews();
 
-/* Firebase 연결 (설정되어 있으면 실시간 구독, 아니면 로컬 메모리로만 동작) */
+/* Firebase 연결 */
 window.addEventListener('firebase-ready', () => {
-usingFirebase = !!window.__firebase.isFirebaseConfigured;
-const warn = document.getElementById('fbWarning');
+  usingFirebase = true;
+  const btn = document.getElementById('gateBtn');
+  const input = document.getElementById('gatePw');
 
-if(!usingFirebase){
-warn.style.display = 'block';
-warn.textContent = "⚠ Firebase가 아직 연결되지 않았어요. 현재는 리뷰가 새로고침하면 사라집니다. 상단 <script type=\"module\"> 안의 FIREBASE_CONFIG 값을 채워주면 리뷰가 영구 저장됩니다.";
-return;
-}
-
-window.__firebase.subscribe((list) => {
-firestoreLoaded = true;
-const fetched = list.map(r => ({
-id: r.id,
-name: r.name, meta: r.meta, rating: r.rating,
-visit: r.visit, text: r.text, tags: r.tags, dateLabel: r.dateLabel, visitDate: r.visitDate, visitCount: r.visitCount
-}));
-// 새로 등록된 리뷰(최신순)를 위에, 처음부터 있던 예시 리뷰를 그 아래에 이어서 보여줍니다.
-reviews = [...fetched, ...STORE.seedReviews];
-renderReviews();
-});
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      await window.__firebase.login(input.value);
+    } catch(err) {
+      console.error(err);
+      alert("들어갈 수 없어요. 비밀번호를 확인해 주세요.");
+      btn.disabled = false;
+      return;
+    }
+    document.getElementById('gate').style.display = 'none';
+    window.__firebase.subscribe((list) => {
+      reviews = list;
+      renderReviews();
+    });
+  };
+  input.onkeydown = (e) => { if(e.key === 'Enter' && !btn.disabled) btn.click(); };
 });
 </script>
 </body>
