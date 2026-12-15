@@ -689,23 +689,26 @@ document.getElementById('carouselCount').textContent = `${idx+1}/${STORE.photos.
 });
 }
 
+function esc(v){
+  return String(v ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
 function reviewCardHTML(r, opts){
 opts = opts || {};
 const showDelete = opts.showDelete && isAdmin;
 return `
 <div class="review-card">
 <div class="review-head">
-<div class="avatar">${initials(r.name)}</div>
+<div class="avatar">${esc(initials(r.name))}</div>
 <div class="review-user">
-<div class="name">${r.name}</div>
+<div class="name">${esc(r.name)}</div>
 </div>
 </div>
 <div class="stars">${starString(r.rating)}</div>
-<div class="review-text">${r.text}</div>
-<div class="review-tags">${(r.tags||[]).map(t => `<div class="chip">${t}</div>`).join('')}</div>
+<div class="review-text">${esc(r.text)}</div>
+<div class="review-tags">${(r.tags||[]).map(t => `<div class="chip">${esc(t)}</div>`).join('')}</div>
 <div class="review-footer">
-${showDelete ? `<button class="delete-btn" data-review-id="${r.id || ''}">🗑 삭제</button>` : ""}
-<span class="date">${r.visitDate ? formatVisitDate(r.visitDate) + (r.visitCount ? ` · ${r.visitCount}번째 방문` : "") : (r.dateLabel || "")}</span>
+${showDelete ? `<button class="delete-btn" data-review-id="${esc(r.id)}">🗑 삭제</button>` : ""}
+<span class="date">${r.visitDate ? formatVisitDate(r.visitDate) + (r.visitCount ? ` · ${esc(r.visitCount)}번째 방문` : "") : esc(r.dateLabel)}</span>
 </div>
 </div>
 `;
