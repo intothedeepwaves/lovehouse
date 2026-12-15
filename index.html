@@ -14,7 +14,7 @@ Firebase 프로젝트 값으로 교체하세요.
 ========================================================= -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp, limit, doc, deleteDoc }
+import { getFirestore, collection, addDoc, updateDoc, onSnapshot, query, orderBy, serverTimestamp, limit, doc, deleteDoc, arrayUnion, arrayRemove }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, setPersistence, browserSessionPersistence }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -38,7 +38,14 @@ window.__firebase = {
     catch { await signInWithEmailAndPassword(auth, "guest@ryu.house", pw); }
   },
   isAdmin: () => auth.currentUser?.email === "admin@ryu.house",
-  addReview: (review) => addDoc(reviewsCol, { ...review, createdAt: serverTimestamp() }),
+  uid: () => auth.currentUser?.uid || null,
+  canEdit: (r) => auth.currentUser?.email === "admin@ryu.house"
+    || (!!r.authorUid && r.authorUid === auth.currentUser?.uid),
+  addReview: (review) => addDoc(reviewsCol, { ...review, authorUid: auth.currentUser.uid, createdAt: serverTimestamp() }),
+  updateReview: (id, data) => updateDoc(doc(db, "reviews", id), { ...data, editedAt: serverTimestamp() }),
+  toggleLike: (id, on) => updateDoc(doc(db, "reviews", id), {
+    likedBy: on ? arrayUnion(auth.currentUser.uid) : arrayRemove(auth.currentUser.uid)
+  }),
   deleteReview: (id) => deleteDoc(doc(db, "reviews", id)),
   subscribe: (callback) => onSnapshot(
     query(reviewsCol, orderBy("createdAt", "desc"), limit(200)),
@@ -351,11 +358,16 @@ font-size:38px;font-weight:900;color:#ff5c8a;letter-spacing:.5px;margin-bottom:8
 .pager-btn:disabled{opacity:.35;cursor:default;}
 .pager-info{font-size:14px;font-weight:700;color:var(--text-sub);}
 .header .icon-btn.on{color:#ffb400;}
+.review-footer .heart-btn,.review-footer .edit-btn{
+background:none;border:none;cursor:pointer;font-size:13px;font-weight:700;padding:0;margin-right:14px;color:var(--text-sub);
+}
+.review-footer .heart-btn.on{color:#ff5c8a;}
+.review-footer .heart-btn:disabled{opacity:.5;cursor:default;}
 </style>
 </head>
 <body>
 <div id="gate" style="position:fixed;inset:0;z-index:100;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;">
-  <div>💚 비밀번호를 입력해 주세요</div>
+  <div>💚 비밀번호를 입력해 주세요 💚</div>
   <input type="password" id="gatePw" style="padding:10px;font-size:16px;">
   <button id="gateBtn" style="padding:10px 24px;">들어가기</button>
 </div>
@@ -363,11 +375,11 @@ font-size:38px;font-weight:900;color:#ff5c8a;letter-spacing:.5px;margin-bottom:8
 
 <!-- header -->
 <div class="header">
-<div class="side"><span class="icon-btn">&#8592;</span></div>
+<div class="side"><span class="icon-btn" id="backBtn">&#8592;</span></div>
 <h1 id="storeName">&nbsp;</h1>
 <div class="side right">
 <span class="icon-btn" id="starBtn">&#9734;</span>
-<span class="icon-btn">&#10005;</span>
+<span class="icon-btn" id="closeBtn">&#10005;</span>
 </div>
 </div>
 
@@ -469,11 +481,12 @@ font-size:38px;font-weight:900;color:#ff5c8a;letter-spacing:.5px;margin-bottom:8
 <textarea id="inputText" placeholder="방문 경험을 자유롭게 남겨 주세요."></textarea>
 </div>
 <button class="submit-btn" id="submitBtn">등록하기</button>
+<button class="submit-btn" id="cancelEditBtn" style="display:none;background:#9a9aa0;">수정 취소</button>
 </div>
 </section>
 
 <section class="no-border">
-<div class="admin-bar">
+<div class="admin-bar" id="adminBar" style="display:none">
 <button class="admin-toggle" id="adminToggle">관리자 모드</button>
 </div>
 <div class="review-count-title">
@@ -693,7 +706,12 @@ function esc(v){
 }
 function reviewCardHTML(r, opts){
 opts = opts || {};
-const showDelete = opts.showDelete && isAdmin;
+const inList = !!opts.showDelete;            // 리뷰 탭 목록일 때만 true
+const showDelete = inList && isAdmin;
+const uid = window.__firebase?.uid?.() || null;
+const likedBy = Array.isArray(r.likedBy) ? r.likedBy : [];
+const liked = !!uid && likedBy.includes(uid);
+const showEdit = inList && !!r.id && !!window.__firebase?.canEdit?.(r);
 return `
 <div class="review-card">
 <div class="review-head">
@@ -706,13 +724,14 @@ return `
 <div class="review-text">${esc(r.text)}</div>
 <div class="review-tags">${(r.tags||[]).map(t => `<div class="chip">${esc(t)}</div>`).join('')}</div>
 <div class="review-footer">
+<button class="heart-btn ${liked ? 'on' : ''}" data-review-id="${esc(r.id)}" ${r.id ? '' : 'disabled'}>${liked ? '♥' : '♡'} ${likedBy.length || ''}</button>
+${showEdit ? `<button class="edit-btn" data-review-id="${esc(r.id)}">✏️ 수정</button>` : ""}
 ${showDelete ? `<button class="delete-btn" data-review-id="${esc(r.id)}">🗑 삭제</button>` : ""}
-<span class="date">${r.visitDate ? formatVisitDate(r.visitDate) + (r.visitCount ? ` · ${esc(r.visitCount)}번째 방문` : "") : esc(r.dateLabel)}</span>
+<span class="date">${r.visitDate ? formatVisitDate(r.visitDate) + (r.visitCount ? ` · ${esc(r.visitCount)}번째 방문` : "") : esc(r.dateLabel)}${r.editedAt ? ' · 수정됨' : ''}</span>
 </div>
 </div>
 `;
 }
-
 function renderReviews(){
 const list = reviews;
 
@@ -799,10 +818,23 @@ btn.addEventListener('click', () => switchTab(btn.dataset.tab));
 });
 document.getElementById('goToReviewTab').addEventListener('click', () => switchTab('review'));
 
-function switchTab(tab){
+const tabHistory = ['home'];
+function switchTab(tab, isBack){
 document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
 document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `panel-${tab}`));
+if(!isBack && tabHistory[tabHistory.length - 1] !== tab) tabHistory.push(tab);
+window.scrollTo(0, 0);
 }
+document.getElementById('backBtn').addEventListener('click', () => {
+  if(tabHistory.length > 1){
+    tabHistory.pop();
+    switchTab(tabHistory[tabHistory.length - 1], true);
+  }
+});
+document.getElementById('closeBtn').addEventListener('click', () => {
+  tabHistory.length = 1;
+  switchTab('home', true);
+});
 
 /* 별점 선택 */
 const starPicker = document.getElementById('starPicker');
@@ -822,64 +854,109 @@ if(selectedTags.has(tag)){ selectedTags.delete(tag); chip.classList.remove('sele
 else { selectedTags.add(tag); chip.classList.add('selected'); }
 });
 
-/* 리뷰 등록 */
-document.getElementById('submitBtn').addEventListener('click', async () => {
-const nameInput = document.getElementById('inputName');
-const textInput = document.getElementById('inputText');
-const name = nameInput.value.trim() || "익명****";
-const text = textInput.value.trim();
+/* 리뷰 등록 / 수정 */
+let editingId = null;
 
-
-if(!text){
-textInput.focus();
-textInput.style.borderColor = '#ff5c5c';
-setTimeout(() => textInput.style.borderColor = '', 900);
-return;
+function resetForm(){
+  document.getElementById('inputName').value = "";
+  document.getElementById('inputText').value = "";
+  document.getElementById('inputDate').value = todayStr();
+  selectedStars = 0;
+  selectedTags.clear();
+  [...starPicker.children].forEach(s => s.classList.remove('on'));
+  [...document.getElementById('tagPick').children].forEach(c => c.classList.remove('selected'));
+  editingId = null;
+  document.getElementById('submitBtn').textContent = "등록하기";
+  document.getElementById('cancelEditBtn').style.display = 'none';
 }
-const rating = selectedStars || 5;
-const tags = selectedTags.size ? [...selectedTags] : ["🙂 방문 인증"];
 
-const visitDate = document.getElementById('inputDate').value || todayStr();
-const dateLabel = formatVisitDate(visitDate);
-
-// 같은 닉네임으로 남긴 기존 리뷰 수 / 최대 방문 번호 중 큰 값 + 1
-const sameName = reviews.filter(r => (r.name || "").trim() === name);
-const maxVisit = sameName.reduce((mx, r) => Math.max(mx, r.visitCount || 0), 0);
-const visitCount = Math.max(sameName.length, maxVisit) + 1;
-
-const newReview = { name, meta: "새 리뷰", rating, visit: "🆕 방금 남긴 리뷰", text, tags, dateLabel, visitDate, visitCount };
-
-const btn = document.getElementById('submitBtn');
-btn.disabled = true; btn.textContent = "등록 중...";
-
-try{
-if(usingFirebase && window.__firebase.addReview){
-// 응답이 10초 안에 오지 않으면 실패로 간주하고 버튼을 풀어줍니다.
-const timeout = new Promise((_, reject) =>
-setTimeout(() => reject(new Error("요청 시간 초과 (10초)")), 10000)
-);
-await Promise.race([window.__firebase.addReview(newReview), timeout]);
-// onSnapshot 구독이 자동으로 목록을 갱신함 (Firestore에 영구 저장됨)
-} else {
-// Firebase 미연결 시: 브라우저를 새로고침하면 사라지는 임시 저장
-reviews = [newReview, ...reviews];
-renderReviews();
+function startEdit(id){
+  const r = reviews.find(x => x.id === id);
+  if(!r || !window.__firebase.canEdit(r)) return;
+  editingId = id;
+  document.getElementById('inputName').value = r.name || "";
+  document.getElementById('inputText').value = r.text || "";
+  document.getElementById('inputDate').value = r.visitDate || todayStr();
+  selectedStars = r.rating || 5;
+  [...starPicker.children].forEach(s => s.classList.toggle('on', parseInt(s.dataset.v, 10) <= selectedStars));
+  selectedTags = new Set((r.tags || []).filter(t => STORE.reviewTags.includes(t)));
+  [...document.getElementById('tagPick').children].forEach(c => c.classList.toggle('selected', selectedTags.has(c.dataset.tag)));
+  document.getElementById('submitBtn').textContent = "수정 완료";
+  document.getElementById('cancelEditBtn').style.display = 'block';
+  document.querySelector('.write-box').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
-} catch(err){
-console.error("리뷰 등록 오류:", err);
-alert("리뷰 등록에 실패했어요.\n(" + err.message + ")\n네트워크 연결이나 광고 차단 확장 프로그램, Firestore 보안 규칙을 확인해주세요.");
-} finally {
-nameInput.value = "";
-textInput.value = "";
-document.getElementById('inputDate').value = todayStr();
-selectedStars = 0;
-selectedTags.clear();
-[...starPicker.children].forEach(s => s.classList.remove('on'));
-[...document.getElementById('tagPick').children].forEach(c => c.classList.remove('selected'));
-btn.disabled = false; btn.textContent = "등록하기";
-}
+
+document.getElementById('cancelEditBtn').addEventListener('click', resetForm);
+
+document.getElementById('allReviewList').addEventListener('click', (e) => {
+  const b = e.target.closest('.edit-btn');
+  if(b) startEdit(b.dataset.reviewId);
 });
 
+/* 하트 (홈 미리보기, 리뷰 목록 모두) */
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('.heart-btn');
+  if(!b || b.disabled) return;
+  const id = b.dataset.reviewId;
+  if(!id) return;
+  b.disabled = true;
+  try{
+    await window.__firebase.toggleLike(id, !b.classList.contains('on'));
+  } catch(err){
+    console.error("하트 오류:", err);
+    alert("하트를 누르지 못했어요. 잠시 후 다시 시도해 주세요.");
+    b.disabled = false;
+  }
+});
+
+document.getElementById('submitBtn').addEventListener('click', async () => {
+  const nameInput = document.getElementById('inputName');
+  const textInput = document.getElementById('inputText');
+  const name = nameInput.value.trim() || "익명****";
+  const text = textInput.value.trim();
+
+  if(!text){
+    textInput.focus();
+    textInput.style.borderColor = '#ff5c5c';
+    setTimeout(() => textInput.style.borderColor = '', 900);
+    return;
+  }
+  const rating = selectedStars || 5;
+  const tags = selectedTags.size ? [...selectedTags] : ["🙂 방문 인증"];
+  const visitDate = document.getElementById('inputDate').value || todayStr();
+  const dateLabel = formatVisitDate(visitDate);
+
+  const btn = document.getElementById('submitBtn');
+  const isEdit = editingId !== null;
+  btn.disabled = true;
+  btn.textContent = isEdit ? "수정 중.." : "등록 중..";
+
+  try{
+    const timeout = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("요청 시간 초과 (10초)")), 10000)
+    );
+    if(isEdit){
+      await Promise.race([
+        window.__firebase.updateReview(editingId, { name, text, rating, tags, visitDate, dateLabel }),
+        timeout
+      ]);
+    } else {
+      // 같은 닉네임으로 남긴 기존 리뷰 수 / 최대 방문 번호 중 큰 값 + 1
+      const sameName = reviews.filter(r => (r.name || "").trim() === name);
+      const maxVisit = sameName.reduce((mx, r) => Math.max(mx, r.visitCount || 0), 0);
+      const visitCount = Math.max(sameName.length, maxVisit) + 1;
+      const newReview = { name, meta: "새 리뷰", rating, visit: "🆕 방금 남긴 리뷰", text, tags, dateLabel, visitDate, visitCount };
+      await Promise.race([window.__firebase.addReview(newReview), timeout]);
+    }
+    resetForm();   // 성공했을 때만 입력칸을 비웁니다
+  } catch(err){
+    console.error("리뷰 등록/수정 오류:", err);
+    alert("저장에 실패했어요. 쓴 내용은 그대로 남겨 두었어요.\n(" + err.message + ")\n네트워크 연결이나 Firestore 규칙을 확인해 주세요.");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = editingId !== null ? "수정 완료" : "등록하기";
+  }
+});
 /* 전화 버튼 -> 유튜브(또는 지정한 링크)로 이동 */
 document.getElementById('callPill').addEventListener('click', () => {
 window.open(STORE.callButtonLink, '_blank');
@@ -981,6 +1058,7 @@ window.addEventListener('firebase-ready', () => {
       return;
     }
     document.getElementById('gate').style.display = 'none';
+    if(window.__firebase.isAdmin()) document.getElementById('adminBar').style.display = '';
     window.__firebase.subscribe((list) => {
       reviews = list;
       renderReviews();
