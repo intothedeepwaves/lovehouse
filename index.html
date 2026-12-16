@@ -426,6 +426,16 @@ background:none;border:none;cursor:pointer;font-size:13px;font-weight:700;paddin
 .new-chip{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:8px;background:#ff5c5c;color:#fff;font-size:10.5px;font-weight:800;vertical-align:middle;}
 .review-footer .reply-toggle.has-new{color:#ff5c5c;}
 .header #closeBtn{font-size:24px;}
+/* 더 보기를 글 끝(세 번째 줄 오른쪽)에 붙이기 */
+.review-wrap{position:relative;margin-bottom:12px;}
+.review-wrap .review-text{margin-bottom:0;}
+.review-wrap .more-btn{margin:6px 0 0;}
+.review-text.clamp:not(.open) + .more-btn{
+  position:absolute;right:0;bottom:0;margin:0;padding:0 0 0 36px;
+  font-size:14.5px;line-height:1.55;
+  background:linear-gradient(to right,rgba(255,255,255,0),#fff 40%);
+}
+.review-text.clamp:not(.open) + .more-btn::before{content:"… ";}
 </style>
 </head>
 <body>
@@ -891,8 +901,10 @@ return `
 </div>
 </div>
 <div class="stars">${starString(r.rating)}</div>
+<div class="review-wrap">
 <div class="review-text clamp ${textOpen ? 'open' : ''}" data-id="${esc(r.id)}">${esc(r.text)}</div>
 <button class="more-btn" type="button" ${textOpen ? 'style="display:inline-block"' : ''}>${textOpen ? '접기' : '더 보기'}</button>
+</div>
 <div class="review-tags">${(r.tags||[]).map(t => `<div class="chip">${esc(t)}</div>`).join('')}</div>
 <div class="review-footer">
 <button class="heart-btn ${liked ? 'on' : ''}" data-review-id="${esc(r.id)}" ${r.id ? '' : 'disabled'}>${liked ? '♥' : '♡'} ${likedBy.length || ''}</button>
