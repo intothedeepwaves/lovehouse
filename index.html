@@ -411,6 +411,8 @@ background:none;border:none;cursor:pointer;font-size:13px;font-weight:700;paddin
 .reply-send{flex:0 0 auto;border:none;border-radius:8px;background:var(--blue);color:#fff;font-weight:800;font-size:13px;padding:0 12px;cursor:pointer;}
 .reply-send:disabled{opacity:.5;}
 .review-footer .heart-btn{font-size:16px;line-height:1;}
+.review-text,.reply-text,.review-user .name,.reply-head b{overflow-wrap:anywhere;word-break:break-word;}
+.field input[type=text],.field input[type=date],.field textarea,.reply-form input{font-size:16px;}
 </style>
 </head>
 <body>
@@ -510,7 +512,7 @@ background:none;border:none;cursor:pointer;font-size:13px;font-weight:700;paddin
 <h3>리뷰 작성하기</h3>
 <div class="field">
 <label>닉네임</label>
-<input type="text" id="inputName" placeholder="예: 도훈아사랑해">
+<input type="text" id="inputName" placeholder="예: 도훈아사랑해" maxlength="12">
 </div>
 <div class="field">
 <label>평점</label>
@@ -528,7 +530,7 @@ background:none;border:none;cursor:pointer;font-size:13px;font-weight:700;paddin
 </div>
 <div class="field">
 <label>리뷰 내용</label>
-<textarea id="inputText" placeholder="방문 경험을 자유롭게 남겨 주세요."></textarea>
+<textarea id="inputText" placeholder="방문 경험을 자유롭게 남겨 주세요." maxlength="1000"></textarea>
 </div>
 <button class="submit-btn" id="submitBtn">등록하기</button>
 <button class="submit-btn" id="cancelEditBtn" style="display:none;background:#9a9aa0;">수정 취소</button>
@@ -765,6 +767,7 @@ let sortMode = 'new';
 let repliesMap = {};
 const openReplies = new Set();
 const replyDrafts = {};
+const expandedTexts = new Set();
 
 function getReplyName(){ try{ return localStorage.getItem('replyName') || ""; }catch(e){ return ""; } }
 function replyDate(p){
@@ -803,6 +806,7 @@ const liked = !!uid && likedBy.includes(uid);
 const showEdit = inList && !!r.id && !!window.__firebase?.canEdit?.(r);
 const replies = (r.id && repliesMap[r.id]) || [];
 const replyOpen = inList && !!r.id && openReplies.has(r.id);
+const textOpen = !!r.id && expandedTexts.has(r.id);
 return `
 <div class="review-card">
 <div class="review-head">
@@ -812,8 +816,8 @@ return `
 </div>
 </div>
 <div class="stars">${starString(r.rating)}</div>
-<div class="review-text clamp">${esc(r.text)}</div>
-<button class="more-btn" type="button">더보기</button>
+<div class="review-text clamp ${textOpen ? 'open' : ''}" data-id="${esc(r.id)}">${esc(r.text)}</div>
+<button class="more-btn" type="button" ${textOpen ? 'style="display:inline-block"' : ''}>${textOpen ? '접기' : '더보기'}</button>
 <div class="review-tags">${(r.tags||[]).map(t => `<div class="chip">${esc(t)}</div>`).join('')}</div>
 <div class="review-footer">
 <button class="heart-btn ${liked ? 'on' : ''}" data-review-id="${esc(r.id)}" ${r.id ? '' : 'disabled'}>${liked ? '♥' : '♡'} ${likedBy.length || ''}</button>
@@ -944,6 +948,8 @@ document.addEventListener('click', async (e) => {
   if(more){
     const t = more.previousElementSibling;
     const open = t.classList.toggle('open');
+    const rid = t.dataset.id;
+if(rid){ if(open) expandedTexts.add(rid); else expandedTexts.delete(rid); }
     more.textContent = open ? '접기' : '더보기';
     return;
   }
