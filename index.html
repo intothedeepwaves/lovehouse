@@ -14,7 +14,7 @@ Firebase 프로젝트 값으로 교체하세요.
 ========================================================= -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, collection, addDoc, updateDoc, onSnapshot, query, orderBy, serverTimestamp, limit, doc, deleteDoc, arrayUnion, arrayRemove }
+import { getFirestore, collection, collectionGroup, addDoc, updateDoc, getDocs, onSnapshot, query, orderBy, serverTimestamp, limit, doc, deleteDoc, arrayUnion, arrayRemove }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, setPersistence, browserSessionPersistence }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -46,11 +46,26 @@ window.__firebase = {
   toggleLike: (id, on) => updateDoc(doc(db, "reviews", id), {
     likedBy: on ? arrayUnion(auth.currentUser.uid) : arrayRemove(auth.currentUser.uid)
   }),
-  deleteReview: (id) => deleteDoc(doc(db, "reviews", id)),
+  deleteReview: async (id) => {
+    const rs = await getDocs(collection(db, "reviews", id, "replies"));
+    await Promise.all(rs.docs.map(d => deleteDoc(d.ref)));
+    await deleteDoc(doc(db, "reviews", id));
+  },
+  addReply: (reviewId, name, text) => addDoc(collection(db, "reviews", reviewId, "replies"), {
+    uid: auth.currentUser.uid, name, text, createdAt: serverTimestamp()
+  }),
+  deleteReply: (reviewId, replyId) => deleteDoc(doc(db, "reviews", reviewId, "replies", replyId)),
   subscribe: (callback) => onSnapshot(
     query(reviewsCol, orderBy("createdAt", "desc"), limit(200)),
     (snap) => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
     (err) => console.error("Firestore 구독 오류:", err)
+  ),
+  subscribeReplies: (callback) => onSnapshot(
+    collectionGroup(db, "replies"),
+    (snap) => callback(snap.docs.map(d => ({
+      id: d.id, reviewId: d.ref.parent.parent.id, ...d.data({ serverTimestamps: "estimate" })
+    }))),
+    (err) => console.error("답글 구독 오류:", err)
   )
 };
 
@@ -363,6 +378,38 @@ background:none;border:none;cursor:pointer;font-size:13px;font-weight:700;paddin
 }
 .review-footer .heart-btn.on{color:#ff5c8a;}
 .review-footer .heart-btn:disabled{opacity:.5;cursor:default;}
+
+/* 상단 고정 */
+.sticky-top{position:sticky;top:0;z-index:20;background:#fff;}
+#allReviewList,.write-box{scroll-margin-top:110px;}
+
+/* 리뷰 더보기 */
+.review-text.clamp:not(.open){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
+.more-btn{display:none;background:none;border:none;padding:0;margin:-4px 0 12px;color:var(--text-sub);font-size:13px;font-weight:700;cursor:pointer;}
+
+/* 정렬 */
+.sort-bar{display:flex;gap:6px;margin:8px 0 4px;}
+.sort-btn{padding:6px 12px;border-radius:16px;border:1px solid var(--line);background:#fff;font-size:12.5px;font-weight:700;color:var(--text-sub);cursor:pointer;}
+.sort-btn.active{background:var(--text-main);color:#fff;border-color:var(--text-main);}
+
+/* 리뷰 아랫줄이 좁으면 줄바꿈 */
+.review-footer{flex-wrap:wrap;row-gap:6px;}
+.review-footer .reply-toggle{background:none;border:none;cursor:pointer;font-size:13px;font-weight:700;padding:0;margin-right:14px;color:var(--text-sub);}
+.review-footer .reply-toggle.on{color:var(--blue);}
+
+/* 답글 */
+.reply-box{margin-top:12px;background:#f7f7f8;border-radius:12px;padding:12px;}
+.reply-item{padding:8px 0;border-bottom:1px solid var(--line);}
+.reply-head{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-sub);margin-bottom:4px;}
+.reply-head b{color:var(--text-main);font-size:13px;}
+.reply-del{margin-left:auto;background:none;border:none;cursor:pointer;font-size:12px;padding:0;}
+.reply-text{font-size:14px;line-height:1.5;white-space:pre-wrap;}
+.reply-form{display:flex;gap:6px;margin-top:10px;}
+.reply-form input{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px;font-family:inherit;background:#fff;min-width:0;}
+.reply-name{width:76px;flex:0 0 auto;}
+.reply-input{flex:1;}
+.reply-send{flex:0 0 auto;border:none;border-radius:8px;background:var(--blue);color:#fff;font-weight:800;font-size:13px;padding:0 12px;cursor:pointer;}
+.reply-send:disabled{opacity:.5;}
 </style>
 </head>
 <body>
@@ -374,6 +421,7 @@ background:none;border:none;cursor:pointer;font-size:13px;font-weight:700;paddin
 <div class="phone">
 
 <!-- header -->
+<div class="sticky-top">
 <div class="header">
 <div class="side"><span class="icon-btn" id="backBtn">&#8592;</span></div>
 <h1 id="storeName">&nbsp;</h1>
@@ -389,6 +437,7 @@ background:none;border:none;cursor:pointer;font-size:13px;font-weight:700;paddin
 <button class="tab" data-tab="news">소식</button>
 <button class="tab" data-tab="review">리뷰</button>
 </div>
+</div>
 
 <!-- ============ 홈 탭 ============ -->
 <div class="tab-panel active" id="panel-home">
@@ -400,7 +449,7 @@ background:none;border:none;cursor:pointer;font-size:13px;font-weight:700;paddin
 </div>
 
 <div class="store-meta">
-<span class="cat" id="storeCategory"></span> · 리뷰 <span id="totalReviewCount">0</span>
+<span class="cat" id="storeCategory"></span> · <span style="color:#ff5c5c;font-weight:700;">★ <span id="avgRating">-</span></span> · 리뷰 <span id="totalReviewCount">0</span>
 </div>
 
 <div class="actions">
@@ -487,10 +536,16 @@ background:none;border:none;cursor:pointer;font-size:13px;font-weight:700;paddin
 
 <section class="no-border">
 <div class="admin-bar" id="adminBar" style="display:none">
+<button class="admin-toggle" id="backupBtn" style="margin-right:14px">💾 백업 저장</button>
 <button class="admin-toggle" id="adminToggle">관리자 모드</button>
 </div>
 <div class="review-count-title">
 <span>전체 리뷰 <span id="allReviewCount">0</span></span>
+</div>
+<div class="sort-bar" id="sortBar">
+<button class="sort-btn active" data-sort="new">최신순</button>
+<button class="sort-btn" data-sort="star">별점순</button>
+<button class="sort-btn" data-sort="heart">하트순</button>
 </div>
 <div id="allReviewList"></div>
 <div class="pager" id="pager"></div>
@@ -704,6 +759,39 @@ document.getElementById('carouselCount').textContent = `${idx+1}/${STORE.photos.
 function esc(v){
   return String(v ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
+/* ---------- 상태 변수 ---------- */
+let sortMode = 'new';
+let repliesMap = {};
+const openReplies = new Set();
+const replyDrafts = {};
+
+function getReplyName(){ try{ return localStorage.getItem('replyName') || ""; }catch(e){ return ""; } }
+function replyDate(p){
+  const ms = p.createdAt && p.createdAt.toMillis ? p.createdAt.toMillis() : 0;
+  if(!ms) return "";
+  const d = new Date(ms);
+  return `${d.getMonth()+1}.${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+}
+
+function replyBoxHTML(r){
+  const uid = window.__firebase?.uid?.() || null;
+  const amAdmin = !!window.__firebase?.isAdmin?.();
+  const replies = repliesMap[r.id] || [];
+  return `
+<div class="reply-box">
+${replies.map(p => `
+<div class="reply-item">
+<div class="reply-head"><b>${esc(p.name)}</b><span>${esc(replyDate(p))}</span>${(amAdmin || p.uid === uid) ? `<button class="reply-del" data-review-id="${esc(r.id)}" data-reply-id="${esc(p.id)}">🗑</button>` : ""}</div>
+<div class="reply-text">${esc(p.text)}</div>
+</div>`).join('')}
+<div class="reply-form">
+<input type="text" class="reply-name" data-review-id="${esc(r.id)}" maxlength="12" placeholder="닉네임" value="${esc(getReplyName())}">
+<input type="text" class="reply-input" data-review-id="${esc(r.id)}" maxlength="300" placeholder="답글을 남겨 보세요" value="${esc(replyDrafts[r.id] || '')}">
+<button class="reply-send" data-review-id="${esc(r.id)}">등록</button>
+</div>
+</div>`;
+}
+
 function reviewCardHTML(r, opts){
 opts = opts || {};
 const inList = !!opts.showDelete;            // 리뷰 탭 목록일 때만 true
@@ -712,6 +800,8 @@ const uid = window.__firebase?.uid?.() || null;
 const likedBy = Array.isArray(r.likedBy) ? r.likedBy : [];
 const liked = !!uid && likedBy.includes(uid);
 const showEdit = inList && !!r.id && !!window.__firebase?.canEdit?.(r);
+const replies = (r.id && repliesMap[r.id]) || [];
+const replyOpen = inList && !!r.id && openReplies.has(r.id);
 return `
 <div class="review-card">
 <div class="review-head">
@@ -721,35 +811,70 @@ return `
 </div>
 </div>
 <div class="stars">${starString(r.rating)}</div>
-<div class="review-text">${esc(r.text)}</div>
+<div class="review-text clamp">${esc(r.text)}</div>
+<button class="more-btn" type="button">더보기</button>
 <div class="review-tags">${(r.tags||[]).map(t => `<div class="chip">${esc(t)}</div>`).join('')}</div>
 <div class="review-footer">
 <button class="heart-btn ${liked ? 'on' : ''}" data-review-id="${esc(r.id)}" ${r.id ? '' : 'disabled'}>${liked ? '♥' : '♡'} ${likedBy.length || ''}</button>
+${inList && r.id ? `<button class="reply-toggle ${replyOpen ? 'on' : ''}" data-review-id="${esc(r.id)}">💬 ${replies.length || ''}</button>` : ""}
 ${showEdit ? `<button class="edit-btn" data-review-id="${esc(r.id)}">✏️ 수정</button>` : ""}
 ${showDelete ? `<button class="delete-btn" data-review-id="${esc(r.id)}">🗑 삭제</button>` : ""}
 <span class="date">${r.visitDate ? formatVisitDate(r.visitDate) + (r.visitCount ? ` · ${esc(r.visitCount)}번째 방문` : "") : esc(r.dateLabel)}${r.editedAt ? ' · 수정됨' : ''}</span>
 </div>
+${replyOpen ? replyBoxHTML(r) : ""}
 </div>
 `;
 }
+
+/* 긴 리뷰에만 '더보기' 버튼 보이기 (보이는 화면에서만 측정) */
+function setupClamps(){
+  document.querySelectorAll('.review-text.clamp:not(.open)').forEach(el => {
+    if(el.offsetParent === null) return;
+    const btn = el.nextElementSibling;
+    if(!btn || !btn.classList.contains('more-btn')) return;
+    btn.style.display = el.scrollHeight > el.clientHeight + 1 ? 'inline-block' : 'none';
+  });
+}
+document.querySelectorAll('.tab, #goToReviewTab, #backBtn, #closeBtn').forEach(el => {
+  el.addEventListener('click', () => setTimeout(setupClamps, 0));
+});
+window.addEventListener('resize', setupClamps);
+
 function renderReviews(){
 const list = reviews;
+
+// 답글 입력 중이던 칸 기억 (화면을 다시 그려도 커서 유지)
+const ae = document.activeElement;
+let focusInfo = null;
+if(ae && ae.classList && (ae.classList.contains('reply-input') || ae.classList.contains('reply-name'))){
+  focusInfo = { cls: ae.classList.contains('reply-input') ? 'reply-input' : 'reply-name', id: ae.dataset.reviewId, pos: ae.selectionStart };
+}
 
 document.getElementById('totalReviewCount').textContent = list.length.toLocaleString();
 document.getElementById('homeReviewCount').textContent = list.length.toLocaleString();
 document.getElementById('allReviewCount').textContent = list.length.toLocaleString();
 
-// 홈 미리보기 (삭제 버튼 없음)
+// 평균 별점
+const rated = list.filter(r => typeof r.rating === 'number');
+document.getElementById('avgRating').textContent = rated.length
+  ? (rated.reduce((s, r) => s + r.rating, 0) / rated.length).toFixed(1)
+  : '-';
+
+// 홈 미리보기 (항상 최신순, 삭제 버튼 없음)
 const preview = list.slice(0, STORE.homePreviewCount);
 document.getElementById('homeReviewPreview').innerHTML = preview.length
 ? preview.map(r => reviewCardHTML(r, { showDelete: false })).join('')
 : `<div class="empty-state">아직 등록된 리뷰가 없어요.</div>`;
 
-// 전체 리스트 (리뷰 탭) - 페이지별로 나눠서 표시
-const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+// 리뷰 탭: 정렬 후 페이지별로 나눠서 표시
+const sorted = [...list];
+if(sortMode === 'star') sorted.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+else if(sortMode === 'heart') sorted.sort((a, b) => (b.likedBy || []).length - (a.likedBy || []).length);
+
+const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
 if(currentPage > totalPages) currentPage = totalPages;
 const start = (currentPage - 1) * PAGE_SIZE;
-const pageItems = list.slice(start, start + PAGE_SIZE);
+const pageItems = sorted.slice(start, start + PAGE_SIZE);
 
 document.getElementById('allReviewList').innerHTML = pageItems.length
 ? pageItems.map(r => reviewCardHTML(r, { showDelete: true })).join('')
@@ -764,6 +889,12 @@ document.getElementById('pager').innerHTML = totalPages > 1
 : "";
 
 renderKeywords();
+
+if(focusInfo){
+  const el = document.querySelector(`.${focusInfo.cls}[data-review-id="${CSS.escape(focusInfo.id)}"]`);
+  if(el){ el.focus(); try{ el.setSelectionRange(focusInfo.pos, focusInfo.pos); }catch(e){} }
+}
+setupClamps();
 }
 
 /* 페이지 넘기기 */
@@ -773,6 +904,106 @@ document.getElementById('pager').addEventListener('click', (e) => {
   currentPage = parseInt(b.dataset.page, 10);
   renderReviews();
   document.getElementById('allReviewList').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
+/* 정렬 */
+document.getElementById('sortBar').addEventListener('click', (e) => {
+  const b = e.target.closest('.sort-btn');
+  if(!b) return;
+  sortMode = b.dataset.sort;
+  currentPage = 1;
+  document.querySelectorAll('.sort-btn').forEach(x => x.classList.toggle('active', x === b));
+  renderReviews();
+});
+
+/* 더보기 / 답글 열기 / 답글 등록 / 답글 삭제 */
+async function sendReply(btn){
+  const form = btn.closest('.reply-form');
+  const id = btn.dataset.reviewId;
+  const nameEl = form.querySelector('.reply-name');
+  const textEl = form.querySelector('.reply-input');
+  const text = textEl.value.trim();
+  if(!text) return;
+  const name = nameEl.value.trim() || "익명";
+  btn.disabled = true;
+  try{
+    await window.__firebase.addReply(id, name, text);
+    replyDrafts[id] = "";
+    textEl.value = "";
+  } catch(err){
+    console.error("답글 등록 오류:", err);
+    alert("답글을 등록하지 못했어요. 쓴 내용은 그대로 남겨 두었어요.");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.addEventListener('click', async (e) => {
+  const more = e.target.closest('.more-btn');
+  if(more){
+    const t = more.previousElementSibling;
+    const open = t.classList.toggle('open');
+    more.textContent = open ? '접기' : '더보기';
+    return;
+  }
+  const tog = e.target.closest('.reply-toggle');
+  if(tog){
+    const id = tog.dataset.reviewId;
+    if(openReplies.has(id)) openReplies.delete(id); else openReplies.add(id);
+    renderReviews();
+    if(openReplies.has(id)){
+      const el = document.querySelector(`.reply-input[data-review-id="${CSS.escape(id)}"]`);
+      if(el) el.focus();
+    }
+    return;
+  }
+  const send = e.target.closest('.reply-send');
+  if(send){ sendReply(send); return; }
+  const del = e.target.closest('.reply-del');
+  if(del){
+    if(!confirm("이 답글을 삭제할까요?")) return;
+    del.disabled = true;
+    try{
+      await window.__firebase.deleteReply(del.dataset.reviewId, del.dataset.replyId);
+    } catch(err){
+      console.error("답글 삭제 오류:", err);
+      alert("답글을 삭제하지 못했어요.");
+      del.disabled = false;
+    }
+  }
+});
+
+document.addEventListener('input', (e) => {
+  if(e.target.classList.contains('reply-input')){
+    replyDrafts[e.target.dataset.reviewId] = e.target.value;
+  } else if(e.target.classList.contains('reply-name')){
+    try{ localStorage.setItem('replyName', e.target.value); }catch(err){}
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if(e.key === 'Enter' && !e.isComposing && e.target.classList && e.target.classList.contains('reply-input')){
+    const b = e.target.closest('.reply-form').querySelector('.reply-send');
+    if(b && !b.disabled) sendReply(b);
+  }
+});
+
+/* 백업 저장 (관리자만 보임) */
+document.getElementById('backupBtn').addEventListener('click', () => {
+  const data = {
+    exportedAt: new Date().toISOString(),
+    reviews: reviews.map(r => ({ ...r, replies: repliesMap[r.id] || [] }))
+  };
+  const json = JSON.stringify(data, function(k, v){
+    const raw = this[k];
+    return raw && typeof raw.toDate === 'function' ? raw.toDate().toISOString() : v;
+  }, 2);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  a.download = `reviews-backup-${todayStr()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 });
 /* 관리자 모드 진입/해제 */
 document.getElementById('adminToggle').addEventListener('click', (e) => {
@@ -1059,8 +1290,17 @@ window.addEventListener('firebase-ready', () => {
     }
     document.getElementById('gate').style.display = 'none';
     if(window.__firebase.isAdmin()) document.getElementById('adminBar').style.display = '';
+
     window.__firebase.subscribe((list) => {
       reviews = list;
+      renderReviews();
+    });
+    window.__firebase.subscribeReplies((list) => {
+      const map = {};
+      list.forEach(p => { (map[p.reviewId] = map[p.reviewId] || []).push(p); });
+      Object.values(map).forEach(arr => arr.sort((a, b) =>
+        (a.createdAt?.toMillis?.() || 0) - (b.createdAt?.toMillis?.() || 0)));
+      repliesMap = map;
       renderReviews();
     });
   };
