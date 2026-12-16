@@ -4,7 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
-<title>가게 리뷰 게시판</title>
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-title" content="러쀼 하우스">
+<title>러쀼 하우스</title>
 
 <!-- =========================================================
 Firebase (Firestore) SDK
@@ -413,6 +418,13 @@ background:none;border:none;cursor:pointer;font-size:13px;font-weight:700;paddin
 .review-footer .heart-btn{font-size:16px;line-height:1;}
 .review-text,.reply-text,.review-user .name,.reply-head b{overflow-wrap:anywhere;word-break:break-word;}
 .field input[type=text],.field input[type=date],.field textarea,.reply-form input{font-size:16px;}
+/* 새 글 표시 */
+.tab .new-dot{display:none;margin-left:4px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#ff5c5c;color:#fff;font-size:10.5px;font-weight:800;line-height:16px;text-align:center;vertical-align:middle;}
+.tab .new-dot.show{display:inline-block;}
+.new-banner{display:none;margin:12px 20px 0;padding:12px 14px;border-radius:12px;background:#fff0f4;color:#e0457b;font-size:14px;font-weight:700;cursor:pointer;}
+.new-banner.show{display:block;}
+.new-chip{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:8px;background:#ff5c5c;color:#fff;font-size:10.5px;font-weight:800;vertical-align:middle;}
+.review-footer .reply-toggle.has-new{color:#ff5c5c;}
 </style>
 </head>
 <body>
@@ -438,12 +450,13 @@ background:none;border:none;cursor:pointer;font-size:13px;font-weight:700;paddin
 <div class="tabs">
 <button class="tab active" data-tab="home">홈</button>
 <button class="tab" data-tab="news">소식</button>
-<button class="tab" data-tab="review">리뷰</button>
+<button class="tab" data-tab="review">리뷰<span class="new-dot" id="newDot"></span></button>
 </div>
 </div>
 
 <!-- ============ 홈 탭 ============ -->
 <div class="tab-panel active" id="panel-home">
+<div class="new-banner" id="newBanner"></div>
 
 <div class="carousel">
 <div class="carousel-track" id="carouselTrack"></div>
@@ -656,7 +669,6 @@ seedReviews: [],
   
 homePreviewCount: 2, // 홈 화면에 미리 보여줄 리뷰 개수
 
-// 관리자 모드 진입 비밀번호 (원하는 값으로 바꿔서 사용하세요)
 
 };
 
@@ -767,6 +779,67 @@ let sortMode = 'new';
 let repliesMap = {};
 const openReplies = new Set();
 const replyDrafts = {};
+
+/* ---------- 새 글 표시 ---------- */
+let chipBaseline = null;    // 이번 방문을 시작할 때 '마지막으로 본 시각' (NEW 표시 기준)
+let countBaseline = null;   // 새 글 개수를 셀 기준 시각
+let reviewsLoaded = false, repliesLoaded = false;
+
+function tsMs(t){ return t && t.toMillis ? t.toMillis() : 0; }
+function seenKey(){ return 'lastSeen_' + (window.__firebase?.uid?.() || ''); }
+function newestStamp(){
+  let m = 0;
+  reviews.forEach(r => { m = Math.max(m, tsMs(r.createdAt)); });
+  Object.values(repliesMap).forEach(arr => arr.forEach(p => { m = Math.max(m, tsMs(p.createdAt)); }));
+  return m;
+}
+function initBaseline(){
+  if(chipBaseline !== null || !reviewsLoaded || !repliesLoaded) return;
+  let saved = null;
+  try{ const v = localStorage.getItem(seenKey()); if(v) saved = parseInt(v, 10); }catch(e){}
+  if(saved === null || isNaN(saved)){
+    saved = newestStamp();   // 처음 접속이면 지금까지의 글은 모두 '본 것'으로 처리
+    try{ localStorage.setItem(seenKey(), String(saved)); }catch(e){}
+  }
+  chipBaseline = saved;
+  countBaseline = saved;
+}
+function isNewReview(r){
+  if(chipBaseline === null || !r.authorUid) return false;
+  return r.authorUid !== window.__firebase?.uid?.() && tsMs(r.createdAt) > chipBaseline;
+}
+function isNewReply(p){
+  if(chipBaseline === null) return false;
+  return p.uid !== window.__firebase?.uid?.() && tsMs(p.createdAt) > chipBaseline;
+}
+function countNew(){
+  if(countBaseline === null) return 0;
+  const me = window.__firebase?.uid?.();
+  let n = 0;
+  reviews.forEach(r => { if(r.authorUid && r.authorUid !== me && tsMs(r.createdAt) > countBaseline) n++; });
+  Object.values(repliesMap).forEach(arr => arr.forEach(p => { if(p.uid !== me && tsMs(p.createdAt) > countBaseline) n++; }));
+  return n;
+}
+function markSeen(){
+  if(countBaseline === null) return;
+  const m = newestStamp();
+  if(m > countBaseline){
+    countBaseline = m;
+    try{ localStorage.setItem(seenKey(), String(m)); }catch(e){}
+  }
+}
+function updateNewUI(){
+  if(document.getElementById('panel-review').classList.contains('active')) markSeen();
+  const n = countNew();
+  const dot = document.getElementById('newDot');
+  dot.textContent = n > 99 ? '99+' : String(n);
+  dot.classList.toggle('show', n > 0);
+  const banner = document.getElementById('newBanner');
+  banner.textContent = `💌 새 글이 ${n}개 있어요! 눌러서 보기`;
+  banner.classList.toggle('show', n > 0);
+  document.title = (n > 0 ? `(${n}) ` : '') + STORE.name + ' - 리뷰';
+}
+document.getElementById('newBanner').addEventListener('click', () => switchTab('review'));
 const expandedTexts = new Set();
 
 function getReplyName(){ try{ return localStorage.getItem('replyName') || ""; }catch(e){ return ""; } }
@@ -785,7 +858,7 @@ function replyBoxHTML(r){
 <div class="reply-box">
 ${replies.map(p => `
 <div class="reply-item">
-<div class="reply-head"><b>${esc(p.name)}</b><span>${esc(replyDate(p))}</span>${(amAdmin || p.uid === uid) ? `<button class="reply-del" data-review-id="${esc(r.id)}" data-reply-id="${esc(p.id)}">🗑</button>` : ""}</div>
+<div class="reply-head"><b>${esc(p.name)}</b>${isNewReply(p) ? '<span class="new-chip">NEW</span>' : ''}<span>${esc(replyDate(p))}</span>${(amAdmin || p.uid === uid) ? `<button class="reply-del" data-review-id="${esc(r.id)}" data-reply-id="${esc(p.id)}">🗑</button>` : ""}</div>
 <div class="reply-text">${esc(p.text)}</div>
 </div>`).join('')}
 <div class="reply-form">
@@ -805,6 +878,7 @@ const likedBy = Array.isArray(r.likedBy) ? r.likedBy : [];
 const liked = !!uid && likedBy.includes(uid);
 const showEdit = inList && !!r.id && !!window.__firebase?.canEdit?.(r);
 const replies = (r.id && repliesMap[r.id]) || [];
+const hasNewReply = replies.some(isNewReply);
 const replyOpen = inList && !!r.id && openReplies.has(r.id);
 const textOpen = !!r.id && expandedTexts.has(r.id);
 return `
@@ -812,7 +886,7 @@ return `
 <div class="review-head">
 <div class="avatar">${esc(initials(r.name))}</div>
 <div class="review-user">
-<div class="name">${esc(r.name)}</div>
+<div class="name">${esc(r.name)}${isNewReview(r) ? '<span class="new-chip">NEW</span>' : ''}</div>
 </div>
 </div>
 <div class="stars">${starString(r.rating)}</div>
@@ -821,7 +895,7 @@ return `
 <div class="review-tags">${(r.tags||[]).map(t => `<div class="chip">${esc(t)}</div>`).join('')}</div>
 <div class="review-footer">
 <button class="heart-btn ${liked ? 'on' : ''}" data-review-id="${esc(r.id)}" ${r.id ? '' : 'disabled'}>${liked ? '♥' : '♡'} ${likedBy.length || ''}</button>
-${inList && r.id ? `<button class="reply-toggle ${replyOpen ? 'on' : ''}" data-review-id="${esc(r.id)}">💬 ${replies.length || ''}</button>` : ""}
+${inList && r.id ? `<button class="reply-toggle ${replyOpen ? 'on' : ''} ${hasNewReply ? 'has-new' : ''}" data-review-id="${esc(r.id)}">💬 ${replies.length || ''}</button>` : ""}
 ${showEdit ? `<button class="edit-btn" data-review-id="${esc(r.id)}">✏️ 수정</button>` : ""}
 ${showDelete ? `<button class="delete-btn" data-review-id="${esc(r.id)}">🗑 삭제</button>` : ""}
 <span class="date">${r.visitDate ? formatVisitDate(r.visitDate) + (r.visitCount ? ` · ${esc(r.visitCount)}번째 방문` : "") : esc(r.dateLabel)}${r.editedAt ? ' · 수정됨' : ''}</span>
@@ -846,6 +920,7 @@ document.querySelectorAll('.tab, #goToReviewTab, #backBtn, #closeBtn').forEach(e
 window.addEventListener('resize', setupClamps);
 
 function renderReviews(){
+initBaseline();
 const list = reviews;
 
 // 답글 입력 중이던 칸 기억 (화면을 다시 그려도 커서 유지)
@@ -900,6 +975,7 @@ if(focusInfo){
   if(el){ el.focus(); try{ el.setSelectionRange(focusInfo.pos, focusInfo.pos); }catch(e){} }
 }
 setupClamps();
+updateNewUI();
 }
 
 /* 페이지 넘기기 */
@@ -1062,6 +1138,7 @@ document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.da
 document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `panel-${tab}`));
 if(!isBack && tabHistory[tabHistory.length - 1] !== tab) tabHistory.push(tab);
 window.scrollTo(0, 0);
+updateNewUI();
 }
 document.getElementById('backBtn').addEventListener('click', () => {
   if(tabHistory.length > 1){
@@ -1300,6 +1377,7 @@ window.addEventListener('firebase-ready', () => {
 
     window.__firebase.subscribe((list) => {
       reviews = list;
+      reviewsLoaded = true;
       renderReviews();
     });
     window.__firebase.subscribeReplies((list) => {
@@ -1308,6 +1386,7 @@ window.addEventListener('firebase-ready', () => {
       Object.values(map).forEach(arr => arr.sort((a, b) =>
         (a.createdAt?.toMillis?.() || 0) - (b.createdAt?.toMillis?.() || 0)));
       repliesMap = map;
+      repliesLoaded = true;
       renderReviews();
     });
   };
