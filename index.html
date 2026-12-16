@@ -892,7 +892,7 @@ return `
 </div>
 <div class="stars">${starString(r.rating)}</div>
 <div class="review-text clamp ${textOpen ? 'open' : ''}" data-id="${esc(r.id)}">${esc(r.text)}</div>
-<button class="more-btn" type="button" ${textOpen ? 'style="display:inline-block"' : ''}>${textOpen ? '접기' : '더보기'}</button>
+<button class="more-btn" type="button" ${textOpen ? 'style="display:inline-block"' : ''}>${textOpen ? '접기' : '더 보기'}</button>
 <div class="review-tags">${(r.tags||[]).map(t => `<div class="chip">${esc(t)}</div>`).join('')}</div>
 <div class="review-footer">
 <button class="heart-btn ${liked ? 'on' : ''}" data-review-id="${esc(r.id)}" ${r.id ? '' : 'disabled'}>${liked ? '♥' : '♡'} ${likedBy.length || ''}</button>
@@ -1027,7 +1027,7 @@ document.addEventListener('click', async (e) => {
     const open = t.classList.toggle('open');
     const rid = t.dataset.id;
 if(rid){ if(open) expandedTexts.add(rid); else expandedTexts.delete(rid); }
-    more.textContent = open ? '접기' : '더보기';
+    more.textContent = open ? '접기' : '더 보기';
     return;
   }
   const tog = e.target.closest('.reply-toggle');
@@ -1140,6 +1140,7 @@ document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active'
 if(!isBack && tabHistory[tabHistory.length - 1] !== tab) tabHistory.push(tab);
 window.scrollTo(0, 0);
 updateNewUI();
+setTimeout(setupClamps, 0);
 }
 document.getElementById('backBtn').addEventListener('click', () => {
   if(tabHistory.length > 1){
