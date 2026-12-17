@@ -19,7 +19,7 @@ Firebase 프로젝트 값으로 교체하세요.
 ========================================================= -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, collection, collectionGroup, addDoc, updateDoc, getDocs, onSnapshot, query, orderBy, serverTimestamp, limit, doc, deleteDoc, arrayUnion, arrayRemove }
+import { getFirestore, collection, collectionGroup, addDoc, updateDoc, getDocs, onSnapshot, query, orderBy, serverTimestamp, doc, deleteDoc, arrayUnion, arrayRemove }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, setPersistence, browserSessionPersistence }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -61,7 +61,7 @@ window.__firebase = {
   }),
   deleteReply: (reviewId, replyId) => deleteDoc(doc(db, "reviews", reviewId, "replies", replyId)),
   subscribe: (callback) => onSnapshot(
-    query(reviewsCol, orderBy("createdAt", "desc"), limit(200)),
+    query(reviewsCol, orderBy("createdAt", "desc"), 
     (snap) => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
     (err) => console.error("Firestore 구독 오류:", err)
   ),
@@ -787,6 +787,14 @@ function esc(v){
 }
 /* ---------- 상태 변수 ---------- */
 let sortMode = 'new';
+let composing = false, pendingRender = false;
+document.addEventListener('compositionstart', e => {
+  if(e.target.closest('.reply-form')) composing = true;
+});
+document.addEventListener('compositionend', () => {
+  composing = false;
+  if(pendingRender){ pendingRender = false; setTimeout(renderReviews, 0); }
+});
 let repliesMap = {};
 const openReplies = new Set();
 const replyDrafts = {};
@@ -933,6 +941,7 @@ document.querySelectorAll('.tab, #goToReviewTab, #backBtn, #closeBtn').forEach(e
 window.addEventListener('resize', setupClamps);
 
 function renderReviews(){
+if(composing){ pendingRender = true; return; }
 initBaseline();
 const list = reviews;
 
