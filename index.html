@@ -61,7 +61,7 @@ window.__firebase = {
   }),
   deleteReply: (reviewId, replyId) => deleteDoc(doc(db, "reviews", reviewId, "replies", replyId)),
   subscribe: (callback) => onSnapshot(
-    query(reviewsCol, orderBy("createdAt", "desc"), limit(200)),
+    query(reviewsCol, orderBy("createdAt", "desc")),
     (snap) => callback(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
     (err) => console.error("Firestore 구독 오류:", err)
   ),
