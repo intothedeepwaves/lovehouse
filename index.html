@@ -1127,13 +1127,13 @@ return;
 if(!confirm("이 리뷰를 정말 삭제할까요? 삭제하면 되돌릴 수 없어요.")) return;
 
 btn.disabled = true;
-btn.textContent = "삭제 중...";
+btn.textContent = "삭제 중..";
 try{
 await window.__firebase.deleteReview(id);
 // onSnapshot 구독이 자동으로 목록을 갱신합니다.
 } catch(err){
 console.error("리뷰 삭제 오류:", err);
-alert("삭제 중 문제가 발생했어요. 콘솔에서 오류를 확인해주세요.");
+alert("삭제 중 문제가 발생했어요. 콘솔에서 오류를 확인해 주세요.");
 btn.disabled = false;
 btn.textContent = "🗑 삭제";
 }
