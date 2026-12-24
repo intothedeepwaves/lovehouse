@@ -1407,5 +1407,55 @@ window.addEventListener('firebase-ready', () => {
   input.onkeydown = (e) => { if(e.key === 'Enter' && !btn.disabled) btn.click(); };
 });
 </script>
+
+<canvas id="snow" aria-hidden="true" style="position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:101;"></canvas>
+<script>
+(() => {
+  const COUNT = 70;          // 눈송이 개수
+  const COLOR = '#a9cdf5';   // 눈 색 (흰 배경에서도 보이도록 연한 하늘색)
+
+  const canvas = document.getElementById('snow');
+  const ctx = canvas.getContext('2d');
+  let w, h;
+
+  function resize(){
+    const ratio = window.devicePixelRatio || 1;
+    w = canvas.clientWidth;
+    h = canvas.clientHeight;
+    canvas.width = w * ratio;
+    canvas.height = h * ratio;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const flakes = Array.from({ length: COUNT }, () => ({
+    x: Math.random() * w,
+    y: Math.random() * h,
+    r: 1.5 + Math.random() * 2.5,     // 크기
+    speed: 20 + Math.random() * 35,   // 떨어지는 속도
+    phase: Math.random() * Math.PI * 2
+  }));
+
+  let last = performance.now();
+  function draw(now){
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = COLOR;
+    ctx.globalAlpha = 0.85;
+    for(const f of flakes){
+      f.y += f.speed * dt;
+      f.x += Math.sin(now / 1000 + f.phase) * 12 * dt;  // 좌우 흔들림
+      if(f.y > h + f.r){ f.y = -f.r; f.x = Math.random() * w; }
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
 </body>
 </html>
